@@ -368,9 +368,9 @@ Use SSE only for local clients. Prefer stdio when a persistent HTTP service is u
 
 ### Fetch restrictions in this source tree
 
-Both fetch tools accept HTTP(S) URLs only when the host exactly matches a host in `DOCY_DOCUMENTATION_URLS` or `.docy.urls`. Subdomains need their own entry. Environment settings take precedence over the file. Hosts must resolve exclusively to public addresses, even if a private host is configured. These checks run before cache reads and browser retrieval. Removed sources become unavailable immediately.
+Both fetch tools accept HTTP(S) URLs only when the host exactly matches a host in `DOCY_DOCUMENTATION_URLS` or `.docy.urls`. Subdomains need their own entry. Use ASCII or Punycode hostnames to avoid differences between Python and Chromium URL handling. Environment settings take precedence over the file. Hosts must resolve exclusively to public addresses, even if a private host is configured. These checks run before cache reads and browser retrieval. Removed sources become unavailable immediately.
 
-The browser's reported final URL must also pass these checks before any content or links are returned. This check occurs after navigation. It does not prevent intermediate redirect requests, browser subresource requests or DNS rebinding between validation and the browser connection. Keep network-level egress restrictions and do not expose SSE publicly. These checks do not add authentication.
+The browser's reported final URL must also pass these checks before any content or links are returned. This check occurs after navigation. It does not prevent intermediate redirect requests, browser subresource requests or DNS rebinding between validation and the browser connection. Client-side navigation after loading, such as JavaScript location changes or Meta-Refresh, is not checked. Keep network-level egress restrictions and do not expose SSE publicly. These checks do not add authentication.
 
 ## Release Process
 

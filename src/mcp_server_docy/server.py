@@ -240,7 +240,11 @@ def documentation_host(url: str) -> str:
         raise ValueError("Documentation URLs must not contain credentials")
     # Accessing port also rejects malformed port numbers before the browser sees them.
     parsed.port
-    host = parsed.hostname.encode("idna").decode("ascii").lower().rstrip(".")
+    # Python's IDNA2003 and Chromium's UTS46 can resolve Unicode hosts differently.
+    # Require explicit ASCII/Punycode so both check and browser use the same host.
+    if not parsed.hostname.isascii():
+        raise ValueError("Documentation hosts must use ASCII or Punycode")
+    host = parsed.hostname.lower().rstrip(".")
     if "%" in host:
         raise ValueError("Encoded hosts and IPv6 zone identifiers are not allowed")
     return host
@@ -276,6 +280,15 @@ async def validate_documentation_url(url: str) -> str:
         raise ValueError("Documentation host has no public addresses")
     for address in addresses:
         ip = ipaddress.ip_address(address[4][0])
+        if isinstance(ip, ipaddress.IPv6Address):
+            if ip.ipv4_mapped is not None:
+                ip = ip.ipv4_mapped
+            elif ip in ipaddress.IPv6Network("64:ff9b::/96"):
+                # The well-known NAT64 prefix embeds an IPv4 destination.
+                ip = ipaddress.IPv4Address(ip.packed[-4:])
+            elif ip.is_site_local or ip in ipaddress.IPv6Network("64:ff9b:1::/48"):
+                # Site-local and local-use NAT64 must never grant public access.
+                raise ValueError("Documentation host resolves to a non-public address")
         if (
             not ip.is_global
             or ip.is_private

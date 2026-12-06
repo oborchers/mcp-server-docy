@@ -58,6 +58,7 @@ def security_policy(monkeypatch):
         "https://user:password@docs.example.com",
         "https://docs.example.com:invalid",
         "https://%64ocs.example.com",
+        "https://faß.de/",
         "https://docs.example.com\\@attacker.example",
         "https://docs.example.com/\nother",
         "https://docs.example.com/\x00other",
@@ -92,6 +93,10 @@ async def test_invalid_or_unlisted_url_never_starts_browser(
         "::1",
         "::",
         "fc00::1",
+        "fec0::1",
+        "64:ff9b::7f00:1",
+        "64:ff9b::a00:1",
+        "64:ff9b:1::5db8:d70e",
         "fe80::1",
         "2001:db8::1",
         "ff02::1",
@@ -286,3 +291,21 @@ async def test_legacy_cache_entry_is_not_served(tmp_path, monkeypatch, crawler_r
         assert "LEGACY_PRIVATE_CONTENT" not in response
         assert "PUBLIC_DOCUMENTATION" in response
     assert crawler_result[1].arun.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_unicode_source_host_cannot_change_browser_destination(monkeypatch):
+    """Python and Chromium must not interpret a configured Unicode host differently."""
+    monkeypatch.setattr(
+        server.settings, "docy_documentation_urls", "https://fass.de,https://faß.de"
+    )
+    with pytest.raises(ValueError, match="ASCII or Punycode"):
+        await server.validate_documentation_url("https://faß.de/")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("ip", ["::ffff:93.184.215.14", "64:ff9b::5db8:d70e"])
+async def test_embedded_public_ipv4_is_classified_consistently(ip, security_policy):
+    """Classify mapped IPv4 and well-known NAT64 using the embedded destination."""
+    security_policy.return_value = dns_answer(ip)
+    assert await server.validate_documentation_url(SOURCE) == SOURCE
