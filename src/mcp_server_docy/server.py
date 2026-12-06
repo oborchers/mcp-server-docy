@@ -1,19 +1,19 @@
-from typing import Dict, List, Literal, Optional
+import asyncio
+from functools import wraps
+import ipaddress
 import json
 import os
-import subprocess
-import asyncio
-import ipaddress
 import socket
-from functools import wraps
+import subprocess
+from typing import Dict, List, Literal, Optional
 from urllib.parse import urlsplit
+
+from crawl4ai import AsyncWebCrawler, CacheMode, CrawlerRunConfig
+from diskcache import Cache
+from fastmcp import FastMCP
 from loguru import logger
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
-
-from fastmcp import FastMCP
-from crawl4ai import AsyncWebCrawler, CacheMode, CrawlerRunConfig
-from diskcache import Cache
 
 # Remove default handler to allow configuration from __main__.py
 logger.remove()
@@ -300,7 +300,7 @@ async def fetch_documentation_content(url: str) -> Dict:
             result = await crawler.arun(
                 url=url, config=CrawlerRunConfig(cache_mode=CacheMode.BYPASS)
             )
-            final_url = result.redirected_url or result.url or url
+            final_url = getattr(result, "redirected_url", None) or url
             await validate_documentation_url(final_url)
 
             # Log the result for debugging
