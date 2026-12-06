@@ -3,13 +3,16 @@ import json
 import os
 import subprocess
 import asyncio
+import ipaddress
+import socket
 from functools import wraps
+from urllib.parse import urlsplit
 from loguru import logger
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from fastmcp import FastMCP
-from crawl4ai import AsyncWebCrawler
+from crawl4ai import AsyncWebCrawler, CacheMode, CrawlerRunConfig
 from diskcache import Cache
 
 # Remove default handler to allow configuration from __main__.py
@@ -221,13 +224,84 @@ mcp = FastMCP(
 )
 
 
+def documentation_host(url: str) -> str:
+    """Return a canonical HTTP(S) host, rejecting ambiguous browser URLs."""
+    if (
+        any(char.isspace() or ord(char) < 32 or ord(char) == 127 for char in url)
+        or "\\" in url
+    ):
+        raise ValueError(
+            "Documentation URLs must not contain whitespace or backslashes"
+        )
+    parsed = urlsplit(url)
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+        raise ValueError("Only HTTP(S) documentation URLs are allowed")
+    if parsed.username is not None or parsed.password is not None:
+        raise ValueError("Documentation URLs must not contain credentials")
+    # Accessing port also rejects malformed port numbers before the browser sees them.
+    parsed.port
+    host = parsed.hostname.encode("idna").decode("ascii").lower().rstrip(".")
+    if "%" in host:
+        raise ValueError("Encoded hosts and IPv6 zone identifiers are not allowed")
+    return host
+
+
+async def validate_documentation_url(url: str) -> str:
+    """Require an exact configured host and exclusively public DNS addresses.
+
+    This is a preflight check, not browser network isolation. Browser DNS
+    rebinding, subresources and intermediate redirects remain outside it.
+    """
+    if "://" not in url:
+        url = f"https://{url}"
+    host = documentation_host(url)
+    allowed_hosts = set()
+    for source in settings.documentation_urls:
+        try:
+            allowed_hosts.add(documentation_host(source))
+        except ValueError:
+            logger.warning("Ignoring invalid documentation source URL")
+    if host not in allowed_hosts:
+        raise ValueError("URL host is not a configured documentation source")
+
+    try:
+        addresses = await asyncio.get_running_loop().getaddrinfo(
+            host,
+            urlsplit(url).port or (443 if urlsplit(url).scheme == "https" else 80),
+            type=socket.SOCK_STREAM,
+        )
+    except OSError as exc:
+        raise ValueError("Unable to resolve documentation host") from exc
+    if not addresses:
+        raise ValueError("Documentation host has no public addresses")
+    for address in addresses:
+        ip = ipaddress.ip_address(address[4][0])
+        if (
+            not ip.is_global
+            or ip.is_private
+            or ip.is_loopback
+            or ip.is_link_local
+            or ip.is_reserved
+            or ip.is_multicast
+            or ip.is_unspecified
+        ):
+            raise ValueError("Documentation host resolves to a non-public address")
+    return url
+
+
 async def fetch_documentation_content(url: str) -> Dict:
     """Fetch the content of a documentation page by direct URL."""
     logger.info(f"Fetching documentation page content from {url}")
 
     try:
+        url = await validate_documentation_url(url)
         async with AsyncWebCrawler() as crawler:
-            result = await crawler.arun(url=url)
+            # Use only our validated cache, not legacy crawl4ai entries.
+            result = await crawler.arun(
+                url=url, config=CrawlerRunConfig(cache_mode=CacheMode.BYPASS)
+            )
+            final_url = result.redirected_url or result.url or url
+            await validate_documentation_url(final_url)
 
             # Log the result for debugging
             logger.debug(f"Crawler result for URL {url}: success={result.success}")
@@ -257,6 +331,7 @@ async def fetch_documentation_content(url: str) -> Dict:
             # Return information about the documentation page
             return {
                 "url": url,
+                "final_url": final_url,
                 "title": title,
                 "markdown": markdown_content,
                 "links": result.links or {},
@@ -269,9 +344,17 @@ async def fetch_documentation_content(url: str) -> Dict:
 
 # Apply caching to the fetch_documentation_content function
 @async_cached
-async def cached_fetch_documentation_content(url: str) -> Dict:
-    """Cached version of fetch_documentation_content."""
+async def _cached_fetch_documentation_content(url: str) -> Dict:
+    """Cache validated results under a new key, excluding legacy entries."""
     return await fetch_documentation_content(url)
+
+
+async def cached_fetch_documentation_content(url: str) -> Dict:
+    """Validate current source policy and DNS even when returning cached content."""
+    url = await validate_documentation_url(url)
+    result = await _cached_fetch_documentation_content(url)
+    await validate_documentation_url(result.get("final_url", url))
+    return result
 
 
 @mcp.resource("documentation://sources")
@@ -367,11 +450,9 @@ async def fetch_documentation_page(url: str) -> str:
     """
     logger.info(f"Tool call: fetching documentation page content for URL: {url}")
 
-    # Make sure the URL is properly formatted with scheme
-    if not url.startswith(("http://", "https://")):
-        url = f"https://{url}"
-
     try:
+        if "://" not in url:
+            url = f"https://{url}"
         result = await cached_fetch_documentation_content(url)
         logger.info("Successfully fetched documentation page content")
 
@@ -440,11 +521,9 @@ async def fetch_document_links(url: str) -> str:
     """
     logger.info(f"Tool call: fetching links from documentation page at URL: {url}")
 
-    # Make sure the URL is properly formatted with scheme
-    if not url.startswith(("http://", "https://")):
-        url = f"https://{url}"
-
     try:
+        if "://" not in url:
+            url = f"https://{url}"
         result = await cached_fetch_documentation_content(url)
         logger.info("Successfully fetched links from documentation page")
 

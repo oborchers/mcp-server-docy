@@ -7,6 +7,8 @@ This directory contains configuration for running Docy as a persistent SSE (Serv
 3. Share the documentation cache to improve performance
 4. Configure Claude Code in each project to connect to this central server
 
+**SSE has no authentication.** The Makefile publishes the port only on host loopback. Do not expose it to your network or the Internet. Published images may not include the fetch restrictions in the source tree.
+
 ## Quick Start
 
 ```bash

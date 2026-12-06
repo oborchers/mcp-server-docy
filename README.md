@@ -1,3 +1,5 @@
+> **Archived and unmaintained:** This project is no longer maintained and is archived. See [GHSA-mrhr-pj75-34m6 (unauthenticated SSE access and internal URL fetching)](https://github.com/oborchers/mcp-server-docy/security/advisories/GHSA-mrhr-pj75-34m6). Existing installations must restrict SSE access to loopback. Published packages and container images may not contain the source changes in this repository.
+
 ![Docy Logo](media/logo.png)
 
 # Docy: Documentation at Your AI's Fingertips
@@ -331,8 +333,10 @@ https://react.dev/
 
 2. Run the server using Docker with the SSE transport protocol and mount the URLs file:
 
+**SSE (Server-Sent Events) has no authentication.** Publish the port only on `127.0.0.1`, as shown below. Do not expose it to your network or the Internet. The container still needs `DOCY_HOST=0.0.0.0` internally; the Docker port mapping restricts access on the host.
+
 ```bash
-docker run -i --rm -p 8000:8000 \
+docker run -i --rm -p 127.0.0.1:8000:8000 \
   -e DOCY_TRANSPORT=sse \
   -e DOCY_HOST=0.0.0.0 \
   -e DOCY_PORT=8000 \
@@ -358,10 +362,15 @@ docker run -i --rm -p 8000:8000 \
 This configuration:
 - Uses a mounted `.docy.urls` file instead of environment variables for documentation sources
 - Switches from the default stdio mode to SSE (Server-Sent Events) protocol
-- Makes the server accessible from outside the container
-- Exposes the server on port 8000 for HTTP access
+- Makes the server accessible only through host loopback on port 8000
 
-The SSE transport is recommended when running the server as a standalone service that needs to be accessed over HTTP, which is particularly useful for Docker deployments.
+Use SSE only for local clients. Prefer stdio when a persistent HTTP service is unnecessary.
+
+### Fetch restrictions in this source tree
+
+Both fetch tools accept HTTP(S) URLs only when the host exactly matches a host in `DOCY_DOCUMENTATION_URLS` or `.docy.urls`. Subdomains need their own entry. Environment settings take precedence over the file. Hosts must resolve exclusively to public addresses, even if a private host is configured. These checks run before cache reads and browser retrieval. Removed sources become unavailable immediately.
+
+The browser's reported final URL must also pass these checks before any content or links are returned. This check occurs after navigation. It does not prevent intermediate redirect requests, browser subresource requests or DNS rebinding between validation and the browser connection. Keep network-level egress restrictions and do not expose SSE publicly. These checks do not add authentication.
 
 ## Release Process
 
