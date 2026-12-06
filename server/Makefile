@@ -13,12 +13,13 @@ $(shell mkdir -p $(CACHE_DIR))
 
 .PHONY: run run-debug stop restart restart-debug build-local help
 
+# SSE has no authentication. Publish only on host loopback.
 # Run the Docy container, mounting cache and .docy.urls file
 run:
 	@echo "Starting Docy SSE server..."
 	docker pull $(IMAGE_NAME)
 	docker run -d --name $(CONTAINER_NAME) \
-		-p $(PORT):$(PORT) \
+		-p 127.0.0.1:$(PORT):$(PORT) \
 		-e DOCY_TRANSPORT=sse \
 		-e DOCY_HOST=0.0.0.0 \
 		-e DOCY_PORT=$(PORT) \
@@ -46,7 +47,7 @@ run:
 run-debug: build-local
 	@echo "Starting Docy SSE server in DEBUG mode (locally built image)..."
 	docker run -d --name $(CONTAINER_NAME) \
-		-p $(PORT):$(PORT) \
+		-p 127.0.0.1:$(PORT):$(PORT) \
 		-e DOCY_TRANSPORT=sse \
 		-e DOCY_HOST=0.0.0.0 \
 		-e DOCY_PORT=$(PORT) \

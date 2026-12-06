@@ -19,6 +19,8 @@ def mock_crawler_result():
     """Mock the crawler result for testing."""
     result = MagicMock()
     result.success = True
+    result.redirected_url = None
+    result.url = "https://test-docs.example.com"
     result.markdown = "# Test markdown content"
     result.metadata = {"title": "Test Title"}
     result.links = {
@@ -39,6 +41,8 @@ def mock_complex_crawler_result():
 
     result = MagicMock()
     result.success = True
+    result.redirected_url = None
+    result.url = "https://test-docs.example.com"
     result.markdown = MockMarkdownResult()
     result.metadata = {"title": "Complex Test"}
     result.links = {
@@ -46,6 +50,31 @@ def mock_complex_crawler_result():
         "external": [{"href": "https://external-link", "text": "External Link"}],
     }
     return result
+
+
+@pytest.fixture(autouse=True)
+def public_documentation_source(monkeypatch):
+    """Keep existing cache tests offline while exercising real URL validation."""
+    import socket
+    from mcp_server_docy import server
+
+    monkeypatch.setattr(
+        server,
+        "settings",
+        server.Settings(
+            docy_documentation_urls="https://test-docs.example.com",
+            docy_documentation_urls_file=None,
+        ),
+    )
+    monkeypatch.setattr(
+        asyncio.BaseEventLoop,
+        "getaddrinfo",
+        AsyncMock(
+            return_value=[
+                (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.215.14", 443))
+            ]
+        ),
+    )
 
 
 @pytest.fixture
